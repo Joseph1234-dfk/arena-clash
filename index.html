@@ -1,0 +1,181 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<title>Arena Clash</title>
+<style>
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent;user-select:none}
+body{margin:0;background:#0b0d14;color:#fff;font-family:Arial,Helvetica,sans-serif;overflow:hidden}
+.screen{display:none;position:fixed;inset:0;flex-direction:column;align-items:center;justify-content:center;background:radial-gradient(circle at 50% 20%,#1d2340,#0b0d14 70%)}
+.screen.active{display:flex}
+h1{font-size:42px;letter-spacing:4px;margin:0 0 30px;text-shadow:0 0 20px #4f8cff}
+.btn{width:240px;padding:16px;margin:8px;border:0;border-radius:14px;font-size:20px;font-weight:bold;color:#fff;background:linear-gradient(135deg,#4f8cff,#7b4fff);box-shadow:0 6px 18px rgba(79,140,255,.4)}
+.btn.alt{background:linear-gradient(135deg,#ff4f6a,#ff9a4f)}
+.btn.dark{background:#232a45;box-shadow:none}
+.bottom{position:absolute;bottom:20px;width:100%;display:flex;justify-content:center}
+.roster{display:flex;flex-wrap:wrap;justify-content:center;gap:12px;padding:10px;overflow-y:auto;max-height:70vh}
+.card{width:150px;padding:12px;border-radius:14px;background:#161b30;border:2px solid #2b3358;text-align:center}
+.card.sel{border-color:#4f8cff;box-shadow:0 0 14px #4f8cff}
+.avatar{width:60px;height:60px;border-radius:50%;margin:0 auto 8px}
+.card small{display:block;color:#9aa6d6;margin-top:4px;font-size:12px}
+#fight{background:#0b0d14}
+canvas{width:100%;height:100%;display:block}
+.hud{position:absolute;top:10px;left:10px;right:10px;display:flex;gap:10px;z-index:5}
+.bar{flex:1;height:16px;background:#222;border-radius:8px;overflow:hidden;border:1px solid #444}
+.bar>div{height:100%;width:100%;background:linear-gradient(90deg,#2ecc71,#a8ff5f);transition:width .15s}
+.bar.enemy>div{background:linear-gradient(90deg,#ff4f6a,#ff9a4f)}
+.ctrl{position:absolute;bottom:14px;z-index:5;display:flex;gap:10px}
+.ctrl.left{left:12px}
+.ctrl.right{right:12px;flex-wrap:wrap;justify-content:flex-end;max-width:60%}
+.cbtn{width:68px;height:68px;border-radius:50%;border:0;color:#fff;font-weight:bold;font-size:13px;background:rgba(79,140,255,.85)}
+.cbtn.punch{background:rgba(255,79,106,.9);width:84px;height:84px;font-size:15px}
+.cbtn.abil{background:rgba(123,79,255,.9)}
+.cbtn:active{transform:scale(.92)}
+.cbtn.cool{opacity:.35}
+#msg{position:absolute;top:44%;width:100%;text-align:center;font-size:44px;font-weight:bold;z-index:6;text-shadow:0 0 18px #000}
+.back{position:absolute;top:12px;left:12px;padding:8px 14px;border-radius:10px;border:0;background:#232a45;color:#fff}
+</style>
+</head>
+<body>
+
+<div id="home" class="screen active">
+  <h1>ARENA CLASH</h1>
+  <button class="btn" onclick="startFight('ai')">PLAY</button>
+  <button class="btn alt" onclick="soon('PvP')">PvP</button>
+  <button class="btn dark" onclick="soon('Multiplayer')">MULTIPLAYER</button>
+  <div class="bottom"><button class="btn dark" onclick="show('chars')">CHARACTERS</button></div>
+</div>
+
+<div id="chars" class="screen">
+  <button class="back" onclick="show('home')">Back</button>
+  <h1 style="font-size:30px">CHOOSE FIGHTER</h1>
+  <div class="roster" id="roster"></div>
+  <button class="btn" onclick="show('home')">CONFIRM</button>
+</div>
+
+<div id="fight" class="screen">
+  <div class="hud"><div class="bar"><div id="hpP"></div></div><div class="bar enemy"><div id="hpE"></div></div></div>
+  <canvas id="cv"></canvas>
+  <div id="msg"></div>
+  <div class="ctrl left">
+    <button class="cbtn" id="bL">&#9664;</button>
+    <button class="cbtn" id="bR">&#9654;</button>
+    <button class="cbtn" id="bJ">JUMP</button>
+  </div>
+  <div class="ctrl right" id="rightCtrl">
+    <button class="cbtn punch" id="bP">PUNCH</button>
+  </div>
+  <button class="back" style="left:auto;right:12px;top:30px" onclick="endFight()">Quit</button>
+</div>
+
+<script>
+const FIGHTERS=[
+ {name:'Kaito',color:'#4f8cff',hp:100,speed:5,power:8,style:'Balanced swordsman',abil:[{n:'Slash',d:18,c:2500},{n:'Dash',d:12,c:1800,dash:true},{n:'Heal',d:0,c:9000,heal:25}]},
+ {name:'Ryuga',color:'#ff4f6a',hp:90,speed:4,power:11,style:'Heavy brawler',abil:[{n:'Smash',d:26,c:4000},{n:'Quake',d:16,c:3000},{n:'Rage',d:0,c:10000,buff:1.5}]},
+ {name:'Sora',color:'#2ecc71',hp:80,speed:7,power:6,style:'Fast striker',abil:[{n:'Flurry',d:15,c:2000},{n:'Blink',d:10,c:1500,dash:true},{n:'Gust',d:20,c:3500}]},
+ {name:'Mira',color:'#c04fff',hp:85,speed:5,power:7,style:'Energy mage',abil:[{n:'Bolt',d:20,c:2800},{n:'Nova',d:30,c:6000},{n:'Shield',d:0,c:9000,heal:15}]},
+ {name:'Titan',color:'#ff9a4f',hp:130,speed:3,power:12,style:'Tank',abil:[{n:'Crush',d:28,c:5000},{n:'Stomp',d:18,c:3200},{n:'Guard',d:0,c:9000,heal:30}]},
+ {name:'Zen',color:'#f1c40f',hp:95,speed:6,power:8,style:'Monk',abil:[{n:'Palm',d:17,c:2200},{n:'Spirit',d:24,c:4500},{n:'Calm',d:0,c:8000,heal:22}]}
+];
+let picked=0;
+function show(id){document.querySelectorAll('.screen').forEach(s=>s.classList.remove('active'));document.getElementById(id).classList.add('active')}
+function soon(n){alert(n+' is coming in the next version!')}
+function buildRoster(){
+ const r=document.getElementById('roster');r.innerHTML='';
+ FIGHTERS.forEach((f,i)=>{
+  const c=document.createElement('div');c.className='card'+(i===picked?' sel':'');
+  c.innerHTML='<div class="avatar" style="background:'+f.color+'"></div><b>'+f.name+'</b><small>'+f.style+'</small><small>HP '+f.hp+' | Speed '+f.speed+' | Power '+f.power+'</small><small>'+f.abil.map(a=>a.n).join(', ')+'</small>';
+  c.onclick=()=>{picked=i;buildRoster()};
+  r.appendChild(c);
+ });
+}
+buildRoster();
+
+const cv=document.getElementById('cv'),ctx=cv.getContext('2d');
+let W,H,GROUND,run=false,P,E,keys={L:0,R:0},last=0,over=false;
+function resize(){W=cv.width=innerWidth;H=cv.height=innerHeight;GROUND=H*0.78}
+addEventListener('resize',resize);
+function mk(f,x,face,isAI){return{f,x,y:0,vy:0,hp:f.hp,max:f.hp,face,ai:isAI,atk:0,hit:0,buff:1,cd:f.abil.map(()=>0),dir:0,t:0}}
+function startFight(){
+ resize();
+ const ei=Math.floor(Math.random()*FIGHTERS.length);
+ P=mk(FIGHTERS[picked],W*0.25,1,false);E=mk(FIGHTERS[ei],W*0.75,-1,true);
+ over=false;document.getElementById('msg').textContent='';
+ const rc=document.getElementById('rightCtrl');rc.innerHTML='<button class="cbtn punch" id="bP">PUNCH</button>';
+ P.f.abil.forEach((a,i)=>{const b=document.createElement('button');b.className='cbtn abil';b.textContent=a.n;b.id='ab'+i;b.addEventListener('touchstart',e=>{e.preventDefault();useAbil(P,E,i)});b.onclick=()=>useAbil(P,E,i);rc.appendChild(b)});
+ bind();show('fight');run=true;last=performance.now();requestAnimationFrame(loop);
+}
+function endFight(){run=false;show('home')}
+function hold(id,k){const b=document.getElementById(id);const on=e=>{e.preventDefault();keys[k]=1};const off=e=>{e.preventDefault();keys[k]=0};b.ontouchstart=on;b.ontouchend=off;b.onmousedown=on;b.onmouseup=off;b.onmouseleave=off}
+function bind(){
+ hold('bL','L');hold('bR','R');
+ const j=document.getElementById('bJ');j.ontouchstart=e=>{e.preventDefault();jump(P)};j.onclick=()=>jump(P);
+ const p=document.getElementById('bP');p.ontouchstart=e=>{e.preventDefault();punch(P,E)};p.onclick=()=>punch(P,E);
+}
+function jump(a){if(a.y===0&&!over)a.vy=-16}
+function dmg(att,def,amt){
+ if(over)return;
+ def.hp=Math.max(0,def.hp-amt*att.buff);def.hit=10;def.x+=att.face*14;
+ if(def.hp<=0){over=true;document.getElementById('msg').textContent=(def===E?'YOU WIN':'YOU LOSE');setTimeout(endFight,2500)}
+}
+function punch(a,d){
+ if(a.atk>0||over)return;a.atk=14;
+ const reach=90,dx=(d.x-a.x)*a.face;
+ if(dx>0&&dx<reach&&Math.abs(d.y-a.y)<60)dmg(a,d,a.f.power);
+}
+function useAbil(a,d,i){
+ const ab=a.f.abil[i];if(a.cd[i]>0||over)return;a.cd[i]=ab.c;a.atk=18;
+ if(ab.heal)a.hp=Math.min(a.max,a.hp+ab.heal);
+ if(ab.buff){a.buff=ab.buff;setTimeout(()=>a.buff=1,5000)}
+ if(ab.dash)a.x+=a.face*110;
+ if(ab.d){const dx=(d.x-a.x)*a.face;if(dx>-20&&dx<170)dmg(a,d,ab.d)}
+}
+function ai(dt){
+ E.t+=dt;const dx=P.x-E.x;E.face=dx>0?1:-1;
+ if(Math.abs(dx)>80)E.x+=E.face*E.f.speed*0.7;
+ if(E.t>700){E.t=0;const r=Math.random();
+  if(Math.abs(dx)<100&&r<0.6)punch(E,P);
+  else if(r<0.75){const i=Math.floor(Math.random()*3);useAbil(E,P,i)}
+  else if(r<0.85)jump(E)}
+}
+function step(a,dt){
+ a.cd=a.cd.map(c=>Math.max(0,c-dt));
+ if(a.atk>0)a.atk--;if(a.hit>0)a.hit--;
+ a.vy+=0.9;a.y+=a.vy;if(a.y>=0){a.y=0;a.vy=0}
+ a.x=Math.max(30,Math.min(W-30,a.x));
+}
+function loop(t){
+ if(!run)return;const dt=t-last;last=t;
+ if(!over){P.x+=(keys.R-keys.L)*P.f.speed*1.4;if(keys.R)P.face=1;if(keys.L)P.face=-1;P.face=(E.x>P.x)?1:-1;ai(dt)}
+ step(P,dt);step(E,dt);draw();
+ document.getElementById('hpP').style.width=(P.hp/P.max*100)+'%';
+ document.getElementById('hpE').style.width=(E.hp/E.max*100)+'%';
+ P.f.abil.forEach((a,i)=>{const b=document.getElementById('ab'+i);if(b)b.classList.toggle('cool',P.cd[i]>0)});
+ requestAnimationFrame(loop);
+}
+function drawFighter(a){
+ const x=a.x,y=GROUND+a.y,s=H*0.0022,sw=a.atk>0?1:0;
+ ctx.save();ctx.translate(x,y);ctx.scale(a.face*s*1,s);
+ ctx.fillStyle='rgba(0,0,0,.35)';ctx.beginPath();ctx.ellipse(0,-a.y/s+4,38,10,0,0,7);ctx.fill();
+ const col=a.hit>0?'#fff':a.f.color;
+ ctx.fillStyle='#1b1f33';ctx.fillRect(-18,-70,14,70);ctx.fillRect(4,-70,14,70);
+ ctx.fillStyle=col;ctx.beginPath();ctx.roundRect(-26,-150,52,86,12);ctx.fill();
+ ctx.fillStyle='#f0c8a0';ctx.beginPath();ctx.arc(0,-175,24,0,7);ctx.fill();
+ ctx.fillStyle=a.f.color;ctx.beginPath();ctx.arc(0,-184,24,Math.PI,0);ctx.fill();
+ ctx.strokeStyle=col;ctx.lineWidth=16;ctx.lineCap='round';
+ ctx.beginPath();ctx.moveTo(22,-135);ctx.lineTo(sw?80:34,sw?-135:-95);ctx.stroke();
+ ctx.beginPath();ctx.moveTo(-22,-135);ctx.lineTo(-34,-95);ctx.stroke();
+ ctx.restore();
+}
+function draw(){
+ const g=ctx.createLinearGradient(0,0,0,H);g.addColorStop(0,'#1a1f3d');g.addColorStop(.7,'#2b2350');g.addColorStop(1,'#0b0d14');
+ ctx.fillStyle=g;ctx.fillRect(0,0,W,H);
+ ctx.fillStyle='#ffffff22';for(let i=0;i<30;i++)ctx.fillRect((i*97)%W,(i*53)%(H*0.5),2,2);
+ ctx.fillStyle='#141830';ctx.fillRect(0,GROUND,W,H-GROUND);
+ ctx.fillStyle='#4f8cff55';ctx.fillRect(0,GROUND,W,3);
+ drawFighter(E);drawFighter(P);
+}
+</script>
+</body>
+</html>
